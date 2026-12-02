@@ -10,7 +10,7 @@ import unittest
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "backend"))
 
-from backend.app.domain.policies import confirmation_decision, merge_correction
+from app.domain.policies import confirmation_decision, merge_correction
 
 class SchedulingPolicyChecks(unittest.TestCase):
     def setUp(self):
