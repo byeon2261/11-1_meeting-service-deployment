@@ -12,6 +12,7 @@ sys.path.insert(0, str(PROJECT_ROOT / "backend"))
 
 from app.domain.policies import confirmation_decision, merge_correction
 
+
 class SchedulingPolicyChecks(unittest.TestCase):
     def setUp(self):
         # 각 검사 직전에 새 요청·제안·최신 검증 결과를 준비한다.
