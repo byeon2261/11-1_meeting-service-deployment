@@ -9,6 +9,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.concurrency import run_in_threadpool
 
+from app.guardrails.security import install_security
+
 from .auth import AuthError, bearer_token
 from .workspace import WORKSPACE_ID
 from .domain.models import Actor
@@ -40,6 +42,7 @@ def create_app(store, engine, auth, *, app_version="development"):
                 await run_in_threadpool(store.close)
 
     app = FastAPI(title="일정 조정 서비스", version="1.0.0", lifespan=lifespan)
+    install_security(app)
     app.state.store, app.state.engine, app.state.service = store, engine, service
     app.state.app_version, app.state.auth = app_version, auth
 

@@ -45,7 +45,7 @@ jobs:
         run: uv sync --project backend --frozen --no-dev
 
       - name: Check scheduling policies
-        run: uv run --project backend --no-sync python ci/check_service.py
+        run: uv run --project backend --no-sync python tests/test_service.py
 
       # 이 두 명령만 frontend 폴더에서 실행한다.
       - name: Install locked frontend dependencies
