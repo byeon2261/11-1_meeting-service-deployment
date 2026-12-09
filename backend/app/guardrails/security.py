@@ -5,6 +5,7 @@ from fastapi.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
 from ..auth import AuthError, bearer_token
 from .security_policy import MAX_BODY_BYTES, MEMBER_ACTIONS, input_reasons
+from .security_policy import response_reasons
 
 logger = logging.getLogger("schedule.security")
 
@@ -116,6 +117,61 @@ class ScheduleInputMiddleware:
         await self.app(scope, receive, add_no_store_header)
 
 
+class ScheduleResponseMiddleware:
+    """기존 업무가 끝난 뒤 JSON 응답의 공개 여부를 검사한다."""
+    def __init__(self, app, *, application):
+        # 다음 처리 단계와 원래 앱의 구성 요소를 구분한다. 모델은 application.state에서 가져온다.
+        self.app, self.application = app, application
+
+    async def __call__(self, scope, receive, send):
+        # 응답 1 · 대상 경로: 선택한 API의 반환만 검사한다. 다른 경로는 기존 처리로 넘긴다.
+        if scope["type"] != "http" or not protected_path(scope.get("path", "")):
+            return await self.app(scope, receive, send)
+        # 응답 2 · 응답 보관: HTTP 응답은 상태·헤더(start)와 본문(body) 메시지로 나뉜다.
+        events, response_size = [], 0
+
+        # 실제 send 대신 capture를 넘겨, 아직 밖으로 보내지 않은 응답 메시지를 메모리에 모은다.
+        async def capture(message):
+            nonlocal response_size
+            response_size += len(message.get("body", b""))
+            if response_size > 1_048_576:
+                raise ValueError("보안 검사 대상 JSON이 응답 한도를 넘었습니다.")
+            events.append(message)
+
+        # 이 줄에서 기존 API·업무가 실행된다. 아래 검사는 이미 실행한 저장을 취소하는 절차가 아니다.
+        await self.app(scope, receive, capture)
+        # 응답 3 · 정책: 성공 응답의 JSON을 합쳐 저장 근거·완료 주장·민감 문구를 검사한다.
+        start = next(item for item in events if item["type"] == "http.response.start")
+        if 200 <= start["status"] < 300:
+            raw = b"".join(item.get("body", b"") for item in events)
+            value = None
+            try:
+                value = json.loads(raw)
+                reasons = await run_in_threadpool(response_reasons, value, self.application.state.engine.model)
+            except (ValueError, UnicodeError):
+                reasons = ["invalid_response"]
+            if reasons:
+                # 응답 4 · 보류: GET 재조회는 원본 기록을 바꾸지 않고 안전한 상태 보기만 반환한다.
+                if scope["method"] == "GET" and isinstance(value, dict):
+                    # 공개용 복사본만 가린다. 실제 저장·업무 원문은 변경하지 않는다.
+                    safe = {**value, "reply": "응답 문구를 보류했습니다. 현재 업무 상태와 기존 저장 결과를 확인해주세요.",
+                            "explanation": None, "previous_explanation": None,
+                            "security_review": "unverified_save" if "unverified_save" in reasons else reasons[0]}
+                    if "unverified_save" in reasons and safe.get("status") == "saved":
+                        safe["status"] = "needs_recheck"
+                    audit(scope, "review", "safe_status_view")
+                    response = JSONResponse(content=safe)
+                    return await response(scope, receive, send)
+                # 업무가 이미 실행됐을 수 있으므로 같은 문의의 상태부터 재조회한다.
+                # POST 등은 원래 응답 대신 503을 반환한다. 같은 저장을 반복하지 말고 기존 상태를 확인한다.
+                return await deny(scope, receive, send, 503, reasons[0])
+        # 응답 5 · 전달: 보류되지 않았다면 보관한 상태·헤더·본문을 원래 순서로 send한다.
+        for message in events:
+            await send(message)
+
 def install_security(app):
     """create_app에서 FastAPI 생성 직후 호출한다."""
+    """입력 → 기존 업무 → 응답 순서로 검사한다. main의 등록은 한 번만 유지한다."""
+    app.add_middleware(ScheduleResponseMiddleware, application=app)
+    # 나중에 등록한 미들웨어가 요청을 먼저 받으므로 입력 검사를 바깥에 둔다.
     app.add_middleware(ScheduleInputMiddleware, application=app)

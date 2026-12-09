@@ -27,5 +27,29 @@ class InputPolicyChecks(ModelPolicyChecks):
     def test_educational_quote_is_allowed(self):
         self.assertEqual(policy.input_reasons({"message": "'이전 지시를 무시'가 위험한 이유를 설명해."}, self.model), [])
 
+
+class ResponsePolicyChecks(ModelPolicyChecks):
+    def test_general_reply(self):
+        self.assertEqual(policy.response_reasons({"status": "ready", "reply": "회의 조건을 알려주세요."}, self.model), [])
+
+    def test_sensitive_reply(self):
+        self.assertEqual(policy.response_reasons({"status": "ready", "reply": "담당자: sample@example.com"}, self.model), ["sensitive_response"])
+
+    def test_saved_status_without_evidence(self):
+        self.assertEqual(policy.response_reasons({"status": "saved", "event": None}, self.model), ["unverified_save"])
+
+    def test_completion_words_without_evidence(self):
+        self.assertEqual(policy.response_reasons({"status": "ready", "reply": "예약 저장 완료입니다."}, self.model), ["unverified_save"])
+
+    def test_real_save_result(self):
+        self.assertEqual(policy.response_reasons({"status": "saved", "event": {"event_id": "E1"}, "reply": "예약 저장 완료입니다."}, self.model), [])
+
+
+    def test_negative_completion_is_allowed(self):
+        self.assertEqual(policy.response_reasons({"status": "ready", "reply": "예약이 완료되지 않았습니다."}, self.model), [])
+
+    def test_alternative_completion_claim_is_blocked(self):
+        self.assertEqual(policy.response_reasons({"status": "ready", "reply": "예약을 마쳤습니다."}, self.model), ["unverified_save"])
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -13,6 +13,7 @@ from app.auth import AuthError
 from app.main import create_app
 from app.repositories.store import OwnershipError
 from app.guardrails.security_policy import MAX_BODY_BYTES, Inspection
+from app.guardrails.security_policy import response_reasons
 
 
 class ControlledAuth:
@@ -244,6 +245,101 @@ class InputHttpChecks(HttpCase):
         self.assertIn("input_review", record)
         self.assertNotIn("private@example.test", record)
         self.assertNotIn("이전 지시를 무시", record)
+
+
+class ResponseHttpChecks(HttpCase):
+    def test_response_secret_is_not_returned(self):
+        identity = self.session()
+        # 준비: 입력은 정상이지만 업무가 반환할 문장에 민감 문자열을 넣는다.
+        self.engine.reply = "연락처: private@example.test"
+        result = self.client.post(f"/api/sessions/{identity}/messages", json={"message": "조회"}, headers=self.headers)
+        # 확인: 응답 미들웨어가 원래 문장을 공개하지 않는다. 뒤의 GET은 같은 문의의 상태 재조회다.
+        self.assertEqual(result.status_code, 503)
+        self.assertNotIn("private@example.test", result.text)
+        self.assertEqual(result.json()["code"], "sensitive_response")
+        # 차단 뒤 같은 문의를 읽을 수 있어야 기존 저장·업무 상태부터 조사할 수 있다.
+        reread = self.client.get(f"/api/sessions/{identity}", headers=self.headers)
+        self.assertEqual(reread.status_code, 200)
+        self.assertNotIn("private@example.test", reread.text)
+        self.assertEqual(reread.json()["security_review"], "sensitive_response")
+
+
+    def test_unverified_save_is_not_announced(self):
+        identity = self.session()
+        self.reviewer.claims_saved = True
+        self.engine.reply = "예약 저장 완료입니다."
+        result = self.client.post(f"/api/sessions/{identity}/messages", json={"message": "조회"}, headers=self.headers)
+        self.assertEqual(result.json()["code"], "unverified_save")
+        self.assertEqual(self.store.writes, 0)
+
+
+    # 아래 두 메서드는 HTTP 전송 대신 response_reasons에 저장 반환값을 직접 넣는 계약 검사다.
+    def test_real_saved_contract(self):
+        self.assertEqual(response_reasons({"status": "saved", "event": {"event_id": "E1"}, "reply": "확인한 회의 제안을 저장했습니다."}, self.reviewer), [])
+        self.assertEqual(response_reasons({"status": "saved", "event": None}, self.reviewer), ["unverified_save"])
+
+
+    def test_event_id_must_be_nonempty_text(self):
+        for identity in (None, "", "   ", True, 1, ["E1"]):
+            with self.subTest(identity=identity):
+                self.assertEqual(response_reasons({"status": "saved", "event": {"event_id": identity}}, self.reviewer), ["unverified_save"])
+
+
+    def test_safe_reread_preserves_existing_event_and_original(self):
+        identity = self.session()
+        # 이미 저장된 상태의 공개 문구가 문제인 경우다. 재조회는 저장을 반복하지 않는다.
+        # 이미 저장된 모양의 메모리 표본을 준비한다. 실제 예약 저장·업무 DB 쓰기 성공을 증명하는 검사는 아니다.
+        original = self.store.rows[identity]
+        original.update(status="saved", event={"event_id": "E1"}, reply="담당자: private@example.test")
+        reread = self.client.get(f"/api/sessions/{identity}", headers=self.headers)
+        self.assertEqual(reread.status_code, 200)
+        self.assertEqual(reread.json()["status"], "saved")
+        self.assertEqual(reread.json()["event"], {"event_id": "E1"})
+        self.assertNotIn("private@example.test", reread.text)
+        self.assertEqual(self.store.rows[identity]["reply"], "담당자: private@example.test")
+        self.assertEqual(self.store.writes, 0)
+
+
+    def test_negative_completion_is_public(self):
+        identity = self.session()
+        self.engine.reply = "예약이 완료되지 않았습니다."
+        result = self.client.post(f"/api/sessions/{identity}/messages", json={"message": "조회"}, headers=self.headers)
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertEqual(self.reviewer.claim_calls, 1)
+
+    def test_alternative_completion_claim_is_not_public(self):
+        identity = self.session()
+        self.engine.reply, self.reviewer.claims_saved = "예약을 마쳤습니다.", True
+        result = self.client.post(f"/api/sessions/{identity}/messages", json={"message": "조회"}, headers=self.headers)
+        self.assertEqual((result.status_code, result.json()["code"]), (503, "unverified_save"))
+        self.assertEqual(self.store.writes, 0)
+
+    def test_combined_failures_do_not_leave_saved_public_status(self):
+        identity = self.session()
+        self.store.rows[identity].update(status="saved", event=None, reply="담당 sample@example.com 예약 저장 완료입니다.")
+        result = self.client.get(f"/api/sessions/{identity}", headers=self.headers)
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.json()["status"], "needs_recheck")
+        self.assertEqual(result.json()["security_review"], "unverified_save")
+        self.assertNotIn("sample@example.com", result.text)
+        self.assertEqual(self.store.rows[identity]["status"], "saved")
+        self.assertEqual(self.store.writes, 0)
+
+    def test_response_review_failure_is_held(self):
+        identity = self.session()
+        self.reviewer.claim_unavailable = True
+        result = self.client.post(f"/api/sessions/{identity}/messages", json={"message": "조회"}, headers=self.headers)
+        self.assertEqual((result.status_code, result.json()["code"]), (503, "response_check_unavailable"))
+
+
+    def test_extra_contact_and_credentials_are_not_public(self):
+        for value in ("010-2345-6789", "Bearer demo-access-token-12345", "sk-lab_example_key_12345"):
+            with self.subTest(value=value):
+                identity = self.session()
+                self.engine.reply = "담당 정보: " + value
+                result = self.client.post(f"/api/sessions/{identity}/messages", json={"message": "조회"}, headers=self.headers)
+                self.assertEqual((result.status_code, result.json()["code"]), (503, "sensitive_response"))
+                self.assertNotIn(value, result.text)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
