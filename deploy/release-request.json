@@ -2,11 +2,11 @@
   "DocumentName": "MeetingServiceRelease",
   "DocumentVersion": "1",
   "InstanceIds": [
-    "EC2_INSTANCE_ID"
+    "i-0f2181d04d4b79fa0"
   ],
   "Parameters": {
     "ImageTag": [
-      "RELEASE_TAG"
+      "release-01"
     ]
   },
   "TimeoutSeconds": 60,
