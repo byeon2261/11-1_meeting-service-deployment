@@ -263,3 +263,41 @@ uv run --project backend --frozen python tests/test_agent_guardrails.py PIICheck
 
 `Ran 2 tests`와 `OK`를 확인한다. 첫 검사는 사용자·도구 메시지에서 세 유형의 원래 값이 사라지고 네 값에 가림 표시가 생기는지 확인한다. 두 번째 검사는 이름·업무 ID·날짜·시각이 유지되는지 확인한다. 표본 연락처·키는 모두 가상 값이다.
 
+## 8. 보안 정책 설계와 통합 검증
+
+<aside>
+🎯
+
+보안 판단을 설계하고 AI로 구현한다.
+
+작은 업무 비서에 입력·도구 권한·사용자 확인·정보 보호·응답 검사를 연결한다. 코드 작성에는 AI 도구를 활용하되, 무엇을 허용하고 막을지와 그 동작을 증명할 테스트는 직접 결정한다.
+
+</aside>
+
+### 상황 · 회의 직전의 자료 공유 요청
+
+! 12. 디렉토리에서 작업 진행. !
+
+
+## 9. 보안 적용 서비스의 배포·운영 검증·자원 정리
+
+<aside>
+🎯
+
+보안 검사를 실제 서비스에서도 확인하고 사용한 자원을 정리한다.
+
+기존 일정 서비스에 연결한 가드레일을 기존 CI/CD로 배포한다. 검사 통과·배포 버전·실제 사용자 응답을 구분해 확인한 뒤, 필요한 기록을 보관하고 수업용 자원을 정리한다.
+
+</aside>
+
+#### 기존 workflow의 보안 검사 단계
+
+`.github/workflows/ci-cd.yaml`을 열고 **jobs → verify → steps**에서 기존 `Check scheduling policies` 바로 다음에 아래 두 step을 추가한다. 이미 있다면 중복으로 넣지 않는다.
+
+```yaml
+      - name: Check HTTP security boundaries
+        run: uv run --project backend --no-sync python tests/test_security.py
+
+      - name: Check agent guardrails
+        run: uv run --project backend --no-sync python tests/test_agent_guardrails.py
+```

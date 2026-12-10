@@ -47,6 +47,12 @@ jobs:
       - name: Check scheduling policies
         run: uv run --project backend --no-sync python tests/test_service.py
 
+      - name: Check HTTP security boundaries
+        run: uv run --project backend --no-sync python tests/test_security.py
+
+      - name: Check agent guardrails
+        run: uv run --project backend --no-sync python tests/test_agent_guardrails.py
+
       # 이 두 명령만 frontend 폴더에서 실행한다.
       - name: Install locked frontend dependencies
         working-directory: frontend
