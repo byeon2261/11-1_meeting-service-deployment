@@ -1,0 +1,14 @@
+{
+  "DocumentName": "MeetingServiceRelease",
+  "DocumentVersion": "1",
+  "InstanceIds": [
+    "EC2_INSTANCE_ID"
+  ],
+  "Parameters": {
+    "ImageTag": [
+      "RELEASE_TAG"
+    ]
+  },
+  "TimeoutSeconds": 60,
+  "Comment": "Release the meeting service through the fixed deployment document"
+}

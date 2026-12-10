@@ -1,0 +1,85 @@
+{
+  "start": "-PT3H",
+  "periodOverride": "inherit",
+  "widgets": [
+    {
+      "type": "text",
+      "x": 0,
+      "y": 0,
+      "width": 24,
+      "height": 3,
+      "properties": {
+        "markdown": "## 일정 서비스 운영 확인\n실험 시각으로 조회 범위를 맞춘다. observer 예약을 중지한 뒤 데이터가 없거나 경보가 INSUFFICIENT_DATA여도 서비스 장애로 단정하지 않는다. 현재 health/version과 실제 문의 결과는 별도로 확인한다. 복구 Lambda의 submitted는 명령 접수이며, SSM의 최종 결과와 외부 확인을 함께 읽는다."
+      }
+    },
+    {
+      "type": "alarm",
+      "x": 0,
+      "y": 3,
+      "width": 24,
+      "height": 3,
+      "properties": {
+        "title": "현재 경보 상태 · 관측 중지 시 데이터 부족 가능",
+        "alarms": [
+          "arn:aws:cloudwatch:ap-northeast-2:969898466459:alarm:meeting-service-unhealthy"
+        ]
+      }
+    },
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 6,
+      "width": 12,
+      "height": 6,
+      "properties": {
+        "title": "5분 구간의 비정상 관측 수",
+        "metrics": [["MeetingService", "UnhealthyChecks"]],
+        "region": "ap-northeast-2",
+        "stat": "Sum",
+        "period": 300,
+        "view": "timeSeries",
+        "stacked": false,
+        "yAxis": {"left": {"min": 0}}
+      }
+    },
+    {
+      "type": "log",
+      "x": 12,
+      "y": 6,
+      "width": 12,
+      "height": 6,
+      "properties": {
+        "title": "observer가 마지막으로 확인한 상태와 버전",
+        "region": "ap-northeast-2",
+        "view": "table",
+        "query": "SOURCE '/aws/lambda/meeting-service-observer'\n| fields @timestamp, observed_at, overall_status, app_version\n| filter ispresent(overall_status)\n| sort @timestamp desc\n| limit 20"
+      }
+    },
+    {
+      "type": "log",
+      "x": 0,
+      "y": 12,
+      "width": 12,
+      "height": 6,
+      "properties": {
+        "title": "복구 명령 전달 기록 · 최종 복구 결과는 SSM에서 확인",
+        "region": "ap-northeast-2",
+        "view": "table",
+        "query": "SOURCE '/aws/lambda/meeting-service-recovery'\n| fields @timestamp, incident_id, command_id, status, reason\n| filter stage = 'dispatch'\n| sort @timestamp desc\n| limit 20"
+      }
+    },
+    {
+      "type": "log",
+      "x": 12,
+      "y": 12,
+      "width": 12,
+      "height": 6,
+      "properties": {
+        "title": "일정 업무의 요청 ID와 처리 상태",
+        "region": "ap-northeast-2",
+        "view": "table",
+        "query": "SOURCE '/meeting-service/containers'\n| fields @timestamp, @message\n| filter @message like /schedule.service/\n| sort @timestamp desc\n| limit 20"
+      }
+    }
+  ]
+}
